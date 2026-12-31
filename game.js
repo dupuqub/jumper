@@ -127,16 +127,18 @@ function updateAdhesion(before,u){
    p.glue=glueMax();
  p.going=u.x
 }
+// Main tests the held combination at every floor and moving-platform contact.
+function throughInput(u){return u.down&&(u.held||u.jump)}
 function move(u){
  const hill=p.ground?.Hill||0;
- if(u.jump)p.buffer=9;
+ if(throughInput(u)&&!p.ground&&!p.wall&&p.vy>=0)p.buffer=0;
+ else if(u.jump)p.buffer=9;
  if(p.ground){p.coyote=9;p.used=0}
  const stuck=p.wall&&!p.ground&&p.glue>0&&!p.dash&&!p.slide&&!p.smash;
  if(stuck&&u.x===-p.wall)p.glue=max(0,p.glue-1);
  if(p.hang&&(u.down||(!stuck&&u.x===-p.wall))){p.hang=false;p.ledgeLock=8}
  if(p.buffer&&!p.smash&&!p.dash){
- if(p.ground&&u.down&&p.ground.Thru){p.y+=5;p.buffer=p.coyote=0;p.ground=null}
- else if(p.ground&&u.down&&u.x&&!p.slide&&!hill){p.slide=30;p.face=u.x;p.buffer=0;tone(145,.15,50)}
+ if(p.ground&&u.down&&u.x&&!p.slide&&!hill){p.slide=30;p.face=u.x;p.buffer=0;tone(145,.15,50)}
  else if(p.wall||p.coyote||p.hang||(mode===2&&p.used<99)){
  if(p.wall&&p.ground)p.glue=glueMax();
  if(p.wall&&!p.ground){
@@ -189,7 +191,7 @@ function move(u){
  }
  const before=p.y;p.y+=p.vy/steps;
  for(const b of blocks){
- if(b.cool||abs(b.x-p.x)>=b.w/2+23.99)continue;
+ if(b.cool||(b.Thru&&throughInput(u))||abs(b.x-p.x)>=b.w/2+23.99)continue;
  const floor=supportY(b,p.x),bottom=max(underside(b,p.x-23),underside(b,p.x+23));
  if(p.vy>=0&&before<=floor+(b.slope?12:.01)&&p.y>=floor-(old&&b.slope?12:0)){
  p.y=floor;
@@ -353,6 +355,10 @@ function tick(u){
  p.still=p.ground&&!u.x&&!p.vx&&!p.guard&&!p.atk?p.still+1:0;
  p.charge=min(1000,p.charge+(p.still>=500?5:.5));
  if(p.charge>=1000&&p.hp<5&&p.hp>0){p.hp++;p.charge=0;burst(p.x,p.y-75,mint)}
+ // Detach before the carrier moves, even if Jump was held before Down.
+ if(p.ground?.Thru&&throughInput(u)){
+   p.ground=null;p.coyote=p.buffer=0;p.used=1
+ }
  machines();move(u);updateWallSensor();updateAdhesion(before,u);combatInput(before,u);revealPassages();combat();
  if(p.hp<=0||p.y>(mode?mode===1?10300:20500:1100)||p.x< (mode?-100:-490)||p.x> (mode?10300:7700)){respawn();return}
  const motion=wallMotion(before,u);
@@ -474,7 +480,7 @@ function draw(time){
  if(debug)label([p.anim,p.x,p.y,p.vx,p.vy,p.jump,'WallGlue',p.glue].map(x=>typeof x==='number'?x.toFixed(1):x).join('   '),60,132,21,mint);
  if(paused||win){
  rect(0,0,1600,900,'#090d24df');label(win?'PASS CLEARED':'PAUSED',800,253,74,white,'center','sans-serif');
- const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Slide while moving       SHIFT   Dash −1 HP','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume    H   Slopes    P   Passages    F3   Diagnostics'];
+ const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Drop through / slide on solid ground     SHIFT   Dash','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume    H   Slopes    P   Passages    F3   Diagnostics'];
  lines.forEach((s,i)=>label(s,800,360+i*60,25,white,'center'));
  label('1   Ember Pass       2   Features       3   Design',800,720,27,mint,'center')
  }

@@ -101,6 +101,33 @@ for(const side of [-1,1]){
  assert.equal(p.vx,side*10);assert.equal(p.vy,-7);assert.equal(p.anim,'Jump')
 }
 console.log('Both imported hill directions passed');
+// The same held input must bypass consecutive ledges without a second press.
+const drop={...idle,down:true,y:1,held:true};
+function stack(){
+ loadLevel(1);
+ const brick=id=>world.find(b=>b.id===id);
+ blocks=[brick(61),brick(58),brick(19)];
+ world=blocks;foes=[];spawn=[6592,surfaceY(blocks[0],6592)];respawn();
+ tick(idle);assert.equal(p.ground?.id,61)
+}
+for(const release of [null,{...idle,held:true},{...idle,down:true,y:1}]){
+ stack();
+ tick({...drop,jump:true});
+ for(let i=0;i<60;i++){
+   tick(i<10?drop:release||drop);
+   if(!release)assert(!p.ground?.Thru)
+ }
+ assert.equal(p.ground?.id,release?58:19)
+}
+stack();blocks[0].travel=100;
+tick(drop);assert.equal(p.x,6592);assert(!p.ground);
+stack();p.ground=null;p.y-=100;p.vy=5;
+for(let i=0;i<55;i++)tick(drop);
+assert.equal(p.ground?.id,19);
+stack();p.y+=100;p.ground=null;p.vy=-13;
+for(let i=0;i<60;i++)tick(idle);
+assert.equal(p.ground?.id,61);
+console.log('Thru hold, release, carrier, upward crossing and solid floor passed');
 // Check all three real passage entrances using the original layout IDs.
 for(const [level,x,y,id,dir] of [[1,5110,9632,283,0],[2,4300,20096,183,1],[2,5783.5,19392,246,-1]]){
  loadLevel(level);spawn=[x,y];respawn();
