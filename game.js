@@ -89,7 +89,11 @@ function move(u){
  if(p.ground&&u.down&&p.ground.Thru){p.y+=5;p.buffer=p.coyote=0;p.ground=null}
  else if(p.ground&&u.down&&u.x&&!p.slide){p.slide=30;p.face=u.x;p.buffer=0;tone(145,.15,50)}
  else if(p.wall||p.coyote||p.hang||(mode===2&&p.used<99)){
- if((p.wall||p.hang)&&!p.ground){p.vx=-p.wall*10;p.face=-p.wall;p.glue=13}
+ if(p.wall&&!p.ground){
+ const mantle=p.hang&&(u.y<0||u.x===p.wall);
+ if(mantle){p.vx=0;p.face=p.wall;p.glue=0}
+ else{p.vx=-p.wall*10;p.face=-p.wall;p.glue=13}
+ }
  if(p.ground){p.vx+=p.ground.dx;p.jump=max(0,-p.ground.dy*.6)}else p.jump=0;
  p.jump+=7;p.used++;p.hang=false;p.ground=null;p.slide=p.buffer=p.coyote=0;tone(310,.14,690);burst(p.x,p.y,mint,6)
  }
@@ -117,7 +121,7 @@ function move(u){
  if(u.x&&!p.glue&&!p.atk)p.face=u.x;
  if(!p.glue)p.vx+=clamp(u.x*speed-p.vx,-acc,acc)
  }
- if(p.jump>0)p.vy=-p.jump;else p.vy=min(p.vy+.5,p.wall&&!p.glue&&!p.iceWall?(u.y<0?1:u.down?30:4):30)
+ if(p.jump>0)p.vy=-p.jump;else p.vy=min(p.vy+.5,p.walling&&!p.glue&&!p.iceWall?(u.y<0?1:u.down?30:4):30)
  }
  for(const b of world)if(b.t==='Current'&&near(b,p.x,p.y-p.h/2,22,p.h/2+1)){p.vx+=cos(b.a)*b.Strength*.12;p.vy+=sin(b.a)*b.Strength*.12}
  const old=p.ground;p.ground=null;p.wall=0;
@@ -128,8 +132,8 @@ function move(u){
  if(b.cool||b.Thru||b.NoWall||b.slope||b.t==='Spring'||!near(b,p.x,p.y-p.h/2,24.01,p.h/2-.1))continue;
  let side=sign(b.x-p.x)||1;p.x=b.x-side*(b.w/2+24);p.wall=side;p.iceWall=b.ice;
  if(side*p.vx>0){p.vx=0;p.slide=p.dash=0}
- if(!b.NoLedge&&!u.down&&!u.held&&!p.glue&&p.vy>0&&abs(p.y-p.h-surfaceY(b,p.x))<10){
- p.hang=true;p.y=surfaceY(b,p.x)+p.h;p.vy=0;return
+ if(!b.NoLedge&&(!u.down||!u.held)&&!p.glue&&p.vy>0&&abs(p.y-p.h-surfaceY(b,p.x))<10){
+ p.hang=true;p.y=surfaceY(b,p.x)+p.h;p.vx=p.vy=0;return
  }
  }
  const before=p.y;p.y+=p.vy/steps;
@@ -148,6 +152,9 @@ function move(u){
  }else if(!b.Thru&&p.vy<0&&before-p.h>=bottom&&p.y-p.h<=bottom){p.y=bottom+p.h;p.vy=2;p.jump=p.dash=0}
  }
  }
+ // Discard a side collision left behind by the vertical substep.
+ if(p.wall&&!blocks.some(b=>!b.cool&&!b.Thru&&!b.NoWall&&!b.slope&&b.t!=='Spring'&&
+   sign(b.x-p.x)===p.wall&&near(b,p.x,p.y-p.h/2,24.01,p.h/2-.1)))p.wall=0;
  if(!old&&p.ground)burst(p.x,p.y,white,5)
 }
 function blocked(x,y,X,Y){
@@ -214,7 +221,37 @@ function combat(){
  return true
  })
 }
+// The side sensor is shorter than the collider. A foot brushing a corner
+// still touches a wall, but does not engage the wall pose.
+function wallMotion(before,u){
+ const touching=p.wall&&!p.ground;
+ const sensor=touching&&blocks.some(b=>!b.cool&&!b.Thru&&!b.NoWall&&!b.slope&&b.t!=='Spring'&&
+   near(b,p.x+29*p.wall,p.y-p.h/2,5,16));
+ p.walling=!!sensor;
+ if(!before.ground&&!before.wall&&p.wall&&before.vx!==0)p.climbing=true;
+ else if(u.jump||(!before.hang&&p.hang))p.climbing=false;
+ const clip=data.times[p.anim];
+ const locked=clip?.Transit&&p.age+1<clip.Time.reduce((a,b)=>a+b,0);
+ if(p.ground)return abs(p.vx)>.2?'Run':'Idle';
+ if(p.hang)return 'Wall';
+ if(p.coyote&&!p.jump&&!p.wall)return 'Run';
+ if(sensor){
+   if(!before.walling&&!before.ground){
+     if(before.x!==p.x)return 'Climb';
+     if(p.vy>0)return 'WallTransit';
+     return p.anim;
+   }
+   if(locked)return p.anim;
+   if(p.anim==='Climb')return 'ClimbTransit';
+   if(p.vy<0&&!p.climbing)return p.anim==='Wall'?'WallTransit':'JumpWall';
+   return p.anim==='Jump'?'WallTransit':'Wall';
+ }
+ if(touching&&before.walling)return 'WallTransit';
+ if(locked&&(touching||(p.vy<0&&p.anim==='WallTransit')))return p.anim;
+ return p.vy<0?'Jump':'Fall';
+}
 function tick(u){
+ const before={x:p.x,vx:p.vx,wall:p.wall,walling:p.walling,ground:p.ground,hang:p.hang};
  if(!run&&(u.jump||u.x||u.y||u.held||u.dash||u.attack||u.guard))run=true;
  if(run)clock++;
  if(p.atk&&!--p.atk){
@@ -228,7 +265,9 @@ function tick(u){
  if(p.charge>=1000&&p.hp<5&&p.hp>0){p.hp++;p.charge=0;burst(p.x,p.y-75,mint)}
  machines();move(u);combat();
  if(p.hp<=0||p.y>(mode?mode===1?10300:20500:1100)||p.x< (mode?-100:-490)||p.x> (mode?10300:7700)){respawn();return}
- const anim=p.smash?'Smash':p.dash?'Dash'+(p.dy<0?'Up':p.dy>0?'Down':'')+(p.dx?'Side':''):p.atk?'Attack'+p.kind:p.guard?(p.ground?'Defense':'DefenseAir'):p.slide?'Slide':p.hang?'Wall':p.still>=500?'Meditate':p.ground?(abs(p.vx)>.2?'Run':'Idle'):p.wall?'Wall':p.vy<0?'Jump':'Fall';
+ const motion=wallMotion(before,u);
+ const anim=p.smash?'Smash':p.dash?'Dash'+(p.dy<0?'Up':p.dy>0?'Down':'')+(p.dx?'Side':''):p.atk?'Attack'+p.kind:p.guard?(p.ground?'Defense':'DefenseAir'):p.slide?'Slide':p.still>=500?'Meditate':motion;
+ p.skinFace=p.wall&&!p.ground&&(p.walling||p.hang||anim==='WallTransit')&&!p.dash&&!p.atk&&!p.guard?-p.wall:p.face;
  p.age=anim===p.anim?p.age+1:0;p.anim=anim;
  cam.x+=(p.x-650+clamp(p.vx*20,-200,200)-cam.x)*.063;
  cam.y+=(p.y-606+clamp(p.vy*7,-70,140)-cam.y)*.045;
@@ -307,7 +346,7 @@ function draw(time){
  for(const b of world)stage(b);
  for(let s of shots){circle(s.x,s.y,20,'#ff747744');circle(s.x,s.y,12,s.back||s.heal?mint:red);circle(s.x,s.y,5,white)}
  for(let f of fx){c.globalAlpha=min(1,f.life/21);if(f.ghost)sprite(f.x,f.y,f.ghost,0,f.face);else rect(f.x,f.y,5,5,f.color)}
- c.globalAlpha=p.inv&&p.inv%10<4?.5:1;sprite(p.x,p.y,p.anim,p.age,p.face);c.globalAlpha=1;
+ c.globalAlpha=p.inv&&p.inv%10<4?.5:1;sprite(p.x,p.y,p.anim,p.age,p.skinFace||p.face);c.globalAlpha=1;
  if(p.guard||p.atk>16){
  let angle=p.guard?0:p.kind==='Down'?PI/2:p.kind==='Up'?-PI/2:0;
  c.save();c.translate(p.x,p.y-56);c.scale(p.face,1);c.beginPath();c.arc(0,0,p.guard?75:127,angle-1,angle+1);c.strokeStyle=p.guard?mint:white;c.lineWidth=5;c.stroke();c.restore()
