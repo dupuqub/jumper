@@ -29,6 +29,27 @@ for(const side of [-1,1]){
  setup(76,20,0,2);tick(idle);assert(!p.walling);assert.equal(p.anim,'Fall');
 }
 console.log('Both wall orientations passed');
+for(const side of [-1,1]){
+ loadLevel(1);
+ const ramp=blocks.find(b=>b.Hill===side);
+ spawn=[side===1?9330:8846,9536];respawn();tick(idle);
+ for(let i=0;i<16;i++)tick({x:side,y:0});
+ assert.equal(p.ground?.id,ramp.id);
+ p.vx=0;
+ for(let i=1;i<=20;i++){
+   tick({...idle,attack:true,guard:true});
+   assert.equal(p.vx,side*Math.min(i,10));
+   assert.equal(p.h,60);assert.equal(p.anim,'Hill');assert.equal(p.skinFace,side);
+   assert.equal(p.y,supportY(ramp,p.x));assert.equal(p.atk,0);
+ }
+ for(let i=0;i<20&&p.ground;i++)tick(idle);
+ assert(!p.ground);assert.equal(p.vy,10);assert.equal(p.vx,10*side);
+ respawn();tick(idle);
+ for(let i=0;i<16;i++)tick({x:side,y:0});
+ tick({...idle,jump:true,held:true});
+ assert.equal(p.vx,side*10);assert.equal(p.vy,-7);assert.equal(p.anim,'Jump')
+}
+console.log('Both imported hill directions passed');
 for(let level of [1,2,0]){
  loadLevel(level);for(let i=0;i<100;i++)tick(idle);
  console.log(level,p.x,p.y,p.ground?.t)

@@ -81,13 +81,17 @@ function machines(){
  if(p.ground===b){p.x+=b.dx;p.y+=b.dy}
  }
 }
+// Hill is the signed downhill direction authored on the two steep ramps.
+// Use the uphill foot for support so the body clears both ends of a ramp.
+function supportY(b,x){return surfaceY(b,x-(b.Hill||0)*23)}
 function move(u){
+ const hill=p.ground?.Hill||0;
  if(u.jump)p.buffer=9;
  if(p.ground){p.coyote=9;p.used=0}
  if(p.hang&&(u.down||u.x===-p.wall)){p.hang=false;p.glue=14}
  if(p.buffer&&!p.smash&&!p.dash){
  if(p.ground&&u.down&&p.ground.Thru){p.y+=5;p.buffer=p.coyote=0;p.ground=null}
- else if(p.ground&&u.down&&u.x&&!p.slide){p.slide=30;p.face=u.x;p.buffer=0;tone(145,.15,50)}
+ else if(p.ground&&u.down&&u.x&&!p.slide&&!hill){p.slide=30;p.face=u.x;p.buffer=0;tone(145,.15,50)}
  else if(p.wall||p.coyote||p.hang||(mode===2&&p.used<99)){
  if(p.wall&&!p.ground){
  const mantle=p.hang&&(u.y<0||u.x===p.wall);
@@ -95,6 +99,7 @@ function move(u){
  else{p.vx=-p.wall*10;p.face=-p.wall;p.glue=13}
  }
  if(p.ground){p.vx+=p.ground.dx;p.jump=max(0,-p.ground.dy*.6)}else p.jump=0;
+ if(hill){p.vx=hill*10;p.face=hill;p.glue=1}
  p.jump+=7;p.used++;p.hang=false;p.ground=null;p.slide=p.buffer=p.coyote=0;tone(310,.14,690);burst(p.x,p.y,mint,6)
  }
  }
@@ -103,18 +108,23 @@ function move(u){
  p.dx=dx/d;p.dy=dy/d*(dy<0?.6:dy>0?2:1);p.dash=20;p.hp--;p.inv=50;p.jump=p.slide=0;p.hang=false;p.ground=null;
  if(dx)p.face=dx;tone(730,.2,85)
  }
- if(u.attack&&!p.atk&&!p.rest&&!p.dash&&!p.smash&&!p.hang){
+ if(u.attack&&!hill&&!p.atk&&!p.rest&&!p.dash&&!p.smash&&!p.hang){
  p.atk=30;p.slide=0;p.kind=u.y<0?'Up':u.y>0&&!p.ground?'Down':'Side'+'ABCD'[p.combo];p.hits.clear();
  if(u.x)p.face=u.x;if(p.kind==='Up')p.vy=p.ground?-8:-2;tone(480,.09,90)
  }
- p.guard=u.guard&&!p.atk&&!p.dash&&!p.smash?p.guard+1:0;
- p.h=p.dash||p.slide||p.smash||p.still>=500?60:p.ground?112:88;
+ p.guard=u.guard&&!hill&&!p.atk&&!p.dash&&!p.smash?p.guard+1:0;
+ p.h=hill||p.dash||p.slide||p.smash||p.still>=500?60:p.ground?112:88;
  if(p.hang){p.vx=p.vy=0;return}
  if(p.dash){
  let v=14+p.dash*.2;p.vx=p.dx*v;p.vy=p.dy*v;
  if(p.dash%2===0)fx.push({x:p.x,y:p.y,vx:0,vy:0,life:13,ghost:p.anim,face:p.face})
  }else{
- if(p.slide)p.vx=p.face*(14.5+p.slide*.05);
+ if(hill&&!p.jump){
+   const limit=max(10,abs(p.vx)-1);
+   p.vx=clamp(p.vx+hill,-limit,limit);
+   p.face=sign(p.vx)===hill?hill:u.x||p.face
+ }
+ else if(p.slide)p.vx=p.face*(14.5+p.slide*.05);
  else if(p.smash)p.vx=0;
  else{
  let speed=p.guard?1:10,acc=p.ground&&!p.ground.ice?1:.2;
@@ -139,7 +149,7 @@ function move(u){
  const before=p.y;p.y+=p.vy/steps;
  for(const b of blocks){
  if(b.cool||abs(b.x-p.x)>=b.w/2+23.99)continue;
- const floor=surfaceY(b,p.x),bottom=b.y+b.h/2;
+ const floor=supportY(b,p.x),bottom=b.y+b.h/2;
  if(p.vy>=0&&before<=floor+(b.slope?12:.01)&&p.y>=floor-(old&&b.slope?12:0)){
  p.y=floor;
  if(b.t==='Spring'){p.vy=-max(12,p.vy);p.jump=0;tone(240,.23,990);burst(p.x,p.y,mint);continue}
@@ -155,6 +165,12 @@ function move(u){
  // Discard a side collision left behind by the vertical substep.
  if(p.wall&&!blocks.some(b=>!b.cool&&!b.Thru&&!b.NoWall&&!b.slope&&b.t!=='Spring'&&
    sign(b.x-p.x)===p.wall&&near(b,p.x,p.y-p.h/2,24.01,p.h/2-.1)))p.wall=0;
+ if(p.ground?.Hill){
+   p.slide=p.atk=p.guard=0;p.h=60;
+   if(sign(p.vx)===p.ground.Hill)p.face=p.ground.Hill;
+ }else if(old?.Hill&&!p.ground&&p.vy>=0){
+   p.vy=abs(p.vx);p.y+=p.vy
+ }
  if(!old&&p.ground)burst(p.x,p.y,white,5)
 }
 function blocked(x,y,X,Y){
@@ -232,6 +248,7 @@ function wallMotion(before,u){
  else if(u.jump||(!before.hang&&p.hang))p.climbing=false;
  const clip=data.times[p.anim];
  const locked=clip?.Transit&&p.age+1<clip.Time.reduce((a,b)=>a+b,0);
+ if(p.ground?.Hill)return u.x&&sign(p.vx)!==p.ground.Hill?'Run':'Hill';
  if(p.ground)return abs(p.vx)>.2?'Run':'Idle';
  if(p.hang)return 'Wall';
  if(p.coyote&&!p.jump&&!p.wall)return 'Run';
@@ -267,7 +284,7 @@ function tick(u){
  if(p.hp<=0||p.y>(mode?mode===1?10300:20500:1100)||p.x< (mode?-100:-490)||p.x> (mode?10300:7700)){respawn();return}
  const motion=wallMotion(before,u);
  const anim=p.smash?'Smash':p.dash?'Dash'+(p.dy<0?'Up':p.dy>0?'Down':'')+(p.dx?'Side':''):p.atk?'Attack'+p.kind:p.guard?(p.ground?'Defense':'DefenseAir'):p.slide?'Slide':p.still>=500?'Meditate':motion;
- p.skinFace=p.wall&&!p.ground&&(p.walling||p.hang||anim==='WallTransit')&&!p.dash&&!p.atk&&!p.guard?-p.wall:p.face;
+ p.skinFace=anim==='Hill'?p.ground.Hill:p.wall&&!p.ground&&(p.walling||p.hang||anim==='WallTransit')&&!p.dash&&!p.atk&&!p.guard?-p.wall:p.face;
  p.age=anim===p.anim?p.age+1:0;p.anim=anim;
  cam.x+=(p.x-650+clamp(p.vx*20,-200,200)-cam.x)*.063;
  cam.y+=(p.y-606+clamp(p.vy*7,-70,140)-cam.y)*.045;
@@ -371,7 +388,7 @@ function draw(time){
  if(debug)label([p.anim,p.x,p.y,p.vx,p.vy,p.jump].map(x=>typeof x==='number'?x.toFixed(1):x).join('   '),60,132,21,mint);
  if(paused||win){
  rect(0,0,1600,900,'#090d24df');label(win?'PASS CLEARED':'PAUSED',800,253,74,white,'center','sans-serif');
- const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Slide while moving       SHIFT   Dash −1 HP','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume       F3   Diagnostics'];
+ const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Slide while moving       SHIFT   Dash −1 HP','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume     H   Test slopes (swap sides)     F3   Diagnostics'];
  lines.forEach((s,i)=>label(s,800,360+i*60,25,white,'center'));
  label('1   Ember Pass       2   Features       3   Design',800,720,27,mint,'center')
  }
@@ -382,6 +399,10 @@ addEventListener('keydown',e=>{
  if(e.repeat)return;
  if(!ac&&window.AudioContext)ac=new AudioContext();
  if(/^Digit[123]$/.test(k))loadLevel(+k[5]-1);
+ if(k==='KeyH'){
+   const side=mode===1&&spawn[0]===9330?-1:1;
+   loadLevel(1);spawn=[side===1?9330:8846,9536];respawn()
+ }
  if(k==='Escape')paused=!paused;
  if(k==='KeyR'&&!win)respawn();
  if(k==='Enter'&&win)loadLevel(mode);
