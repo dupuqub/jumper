@@ -108,11 +108,6 @@ function move(u){
  p.dx=dx/d;p.dy=dy/d*(dy<0?.6:dy>0?2:1);p.dash=20;p.hp--;p.inv=50;p.jump=p.slide=0;p.hang=false;p.ground=null;
  if(dx)p.face=dx;tone(730,.2,85)
  }
- if(u.attack&&!hill&&!p.atk&&!p.rest&&!p.dash&&!p.smash&&!p.hang){
- p.atk=30;p.slide=0;p.kind=u.y<0?'Up':u.y>0&&!p.ground?'Down':'Side'+'ABCD'[p.combo];p.hits.clear();
- if(u.x)p.face=u.x;if(p.kind==='Up')p.vy=p.ground?-8:-2;tone(480,.09,90)
- }
- p.guard=u.guard&&!hill&&!p.atk&&!p.dash&&!p.smash?p.guard+1:0;
  p.h=hill||p.dash||p.slide||p.smash||p.still>=500?60:p.ground?112:88;
  if(p.hang){p.vx=p.vy=0;return}
  if(p.dash){
@@ -239,11 +234,28 @@ function combat(){
 }
 // The side sensor is shorter than the collider. A foot brushing a corner
 // still touches a wall, but does not engage the wall pose.
-function wallMotion(before,u){
+function updateWallSensor(){
  const touching=p.wall&&!p.ground;
  const sensor=touching&&blocks.some(b=>!b.cool&&!b.Thru&&!b.NoWall&&!b.slope&&b.t!=='Spring'&&
    near(b,p.x+29*p.wall,p.y-p.h/2,5,16));
  p.walling=!!sensor;
+}
+// Main evaluates body triggers first, then held combat inputs, then hit boxes.
+function combatInput(before,u){
+ if(!before.wall&&p.wall&&p.atk&&p.kind.startsWith('Side')){
+   p.atk=0;p.rest=10
+ }
+ if(p.walling||p.ground?.Hill||p.rest||p.dash||p.smash){
+   p.guard=0;return
+ }
+ if(u.attack&&!p.atk){
+ p.atk=30;p.slide=0;p.kind=u.y<0?'Up':u.y>0&&!p.ground?'Down':'Side'+'ABCD'[p.combo];p.hits.clear();
+ if(u.x)p.face=u.x;if(p.kind==='Up')p.vy=p.ground?-8:-2;tone(480,.09,90)
+ }
+ p.guard=u.guard&&!p.atk?p.guard+1:0;
+}
+function wallMotion(before,u){
+ const touching=p.wall&&!p.ground,sensor=p.walling;
  if(!before.ground&&!before.wall&&p.wall&&before.vx!==0)p.climbing=true;
  else if(u.jump||(!before.hang&&p.hang))p.climbing=false;
  const clip=data.times[p.anim];
@@ -256,7 +268,7 @@ function wallMotion(before,u){
    if(!before.walling&&!before.ground){
      if(before.x!==p.x)return 'Climb';
      if(p.vy>0)return 'WallTransit';
-     return p.anim;
+     return /^(Defense|Attack)/.test(p.anim)?'JumpWall':p.anim;
    }
    if(locked)return p.anim;
    if(p.anim==='Climb')return 'ClimbTransit';
@@ -280,7 +292,7 @@ function tick(u){
  p.still=p.ground&&!u.x&&!p.vx&&!p.guard&&!p.atk?p.still+1:0;
  p.charge=min(1000,p.charge+(p.still>=500?5:.5));
  if(p.charge>=1000&&p.hp<5&&p.hp>0){p.hp++;p.charge=0;burst(p.x,p.y-75,mint)}
- machines();move(u);combat();
+ machines();move(u);updateWallSensor();combatInput(before,u);combat();
  if(p.hp<=0||p.y>(mode?mode===1?10300:20500:1100)||p.x< (mode?-100:-490)||p.x> (mode?10300:7700)){respawn();return}
  const motion=wallMotion(before,u);
  const anim=p.smash?'Smash':p.dash?'Dash'+(p.dy<0?'Up':p.dy>0?'Down':'')+(p.dx?'Side':''):p.atk?'Attack'+p.kind:p.guard?(p.ground?'Defense':'DefenseAir'):p.slide?'Slide':p.still>=500?'Meditate':motion;

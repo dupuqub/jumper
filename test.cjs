@@ -9,6 +9,31 @@ for(const side of [-1,1]){
    foes=[];
    Object.assign(p,{x:x*side,y,vx:vx*side,vy,face:side,anim:vy<0?'Jump':'Fall'});
  }
+ for(const key of ['attack','guard']){
+   const input={...idle,[key]:true};
+   setup(76,320,0,2);
+   for(let i=0;i<15;i++){tick(input);assert(p.walling);assert(!p.guard&&!p.atk)}
+   assert.equal(p.anim,'Wall');
+   tick({...input,jump:true,held:true});assert(!p.walling);
+   assert.equal(p.anim,key==='attack'?'AttackSideA':'DefenseAir');
+   setup(76,86,0,2);tick(input);assert(p.hang&&!p.atk&&!p.guard);
+   setup(76,20,0,2);tick(input);assert(p.wall&&!p.walling);assert(p.atk||p.guard);
+   setup(76,320,0,0);
+   blocks.push({t:'Brick',x:0,y:370,w:200,h:100});
+   tick(input);assert(p.ground&&p.wall&&!p.walling);assert(p.atk||p.guard);
+ }
+ setup(60,320,10,0);
+ tick({...idle,attack:true});assert(p.atk);
+ tick({...idle,attack:true});assert(!p.atk&&p.rest===10&&!hit(p.x,p.y));
+ tick({...idle,jump:true,held:true,guard:true});assert(!p.guard);
+ setup(60,320,10,0);
+ tick({...idle,guard:true});assert(p.guard);
+ shots.push({x:side*85,y:265,vx:-side,vy:0,life:100});
+ tick({...idle,guard:true});assert(!p.guard&&p.hp===4);
+ for(const y of [-1,1]){
+   setup(60,320,10,0);tick({...idle,y,attack:true});tick(idle);
+   assert(p.walling&&p.atk&&p.kind===(y<0?'Up':'Down'));
+ }
  setup(70,320,10,-6);
  const into={x:side,y:0,held:true};
  const sequence=[];
