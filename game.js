@@ -401,12 +401,14 @@ function stage(b){
  }
  line(l,A+7,r,B+7,'#663953',12);line(l,A,r,B,edge,4);
  if(!b.slope){
+ c.save();c.beginPath();c.rect(l,a-10,w,h+10);c.clip();
  for(let i=l+8;i<r-12;i+=41){
  let depth=min(h-12,20+abs(sin(i))*58);
  poly('#222445',i,a+12,i+31,a+12,i+23,a+depth,i+9,a+depth+6);
  if(i+32<r)rect(i,a+3,32,3,'#f2876c')
  }
  for(let i=l+5;i<r;i+=13){let v=sin(i*114)*9;poly('#ffc08a',i,a,i+v,a-abs(v),i+6,a)}
+ c.restore()
  }
  }else if(t==='Spring'){rect(l,a,w,h,ink);for(let i=l+5;i<r;i+=26)poly(mint,i,a+16,i+10,a,i+21,a+16,i+10,a+9)}
  else if(t==='Hazard')for(let i=l;i<r;i+=24)poly(red,i,y+h/2,i+12,a,i+24,y+h/2);
