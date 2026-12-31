@@ -57,7 +57,7 @@ function damage(x,amount=1){
  burst(p.x,p.y-50,red);tone(155,.2,35)
 }
 const near=(b,x,y,w,h)=>abs(b.x-x)<b.w/2+w&&abs(b.y-y)<b.h/2+h;
-function top(b,x){
+function surfaceY(b,x){
  return b.y-b.h/2+(b.slope?clamp(.5+(x-b.x)*b.slope/b.w,0,1)*b.h:0)
 }
 function machines(){
@@ -128,14 +128,14 @@ function move(u){
  if(b.cool||b.Thru||b.NoWall||b.slope||b.t==='Spring'||!near(b,p.x,p.y-p.h/2,24.01,p.h/2-.1))continue;
  let side=sign(b.x-p.x)||1;p.x=b.x-side*(b.w/2+24);p.wall=side;p.iceWall=b.ice;
  if(side*p.vx>0){p.vx=0;p.slide=p.dash=0}
- if(!b.NoLedge&&!u.down&&!u.held&&!p.glue&&p.vy>0&&abs(p.y-p.h-top(b,p.x))<10){
- p.hang=true;p.y=top(b,p.x)+p.h;p.vy=0;return
+ if(!b.NoLedge&&!u.down&&!u.held&&!p.glue&&p.vy>0&&abs(p.y-p.h-surfaceY(b,p.x))<10){
+ p.hang=true;p.y=surfaceY(b,p.x)+p.h;p.vy=0;return
  }
  }
  const before=p.y;p.y+=p.vy/steps;
  for(const b of blocks){
  if(b.cool||abs(b.x-p.x)>=b.w/2+23.99)continue;
- const floor=top(b,p.x),bottom=b.y+b.h/2;
+ const floor=surfaceY(b,p.x),bottom=b.y+b.h/2;
  if(p.vy>=0&&before<=floor+(b.slope?12:.01)&&p.y>=floor-(old&&b.slope?12:0)){
  p.y=floor;
  if(b.t==='Spring'){p.vy=-max(12,p.vy);p.jump=0;tone(240,.23,990);burst(p.x,p.y,mint);continue}
@@ -277,7 +277,7 @@ function stage(b){
  let {x,y,w,h,t}=b,l=x-w/2,r=x+w/2,a=y-h/2;
  if(abs(x-cam.x-800)>850+w/2||abs(y-cam.y-450)>650+h/2)return;
  if(t==='Brick'){
- let A=top(b,l),B=top(b,r),edge=b.ice?'#92eaff':b.Thru?mint:'#ffc38c';
+ let A=surfaceY(b,l),B=surfaceY(b,r),edge=b.ice?'#92eaff':b.Thru?mint:'#ffc38c';
  if(b.cool){line(l,A,r,B,'#ffffff44');return}
  poly('#10142d',l,A,r,B,r,a+h,l,a+h);
  line(l,A+7,r,B+7,'#663953',12);line(l,A,r,B,edge,4);
