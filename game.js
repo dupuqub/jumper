@@ -57,8 +57,39 @@ function damage(x,amount=1){
  burst(p.x,p.y-50,red);tone(155,.2,35)
 }
 const near=(b,x,y,w,h)=>abs(b.x-x)<b.w/2+w&&abs(b.y-y)<b.h/2+h;
-function surfaceY(b,x){
- return b.y-b.h/2+(b.slope?clamp(.5+(x-b.x)*b.slope/b.w,0,1)*b.h:0)
+// The authored meshes have vertical columns. Each column stores x, top and
+// bottom offsets from the deformed bounds, including inverted ceilings.
+function edgeY(b,x,k){
+ const u=clamp(x-b.x+b.w/2,0,b.w),s=b.spans;
+ let j=1;
+ while(j<s.length-1&&s[j][0]<u)j++;
+ const a=s[j-1],d=s[j];
+ return b.y-b.h/2+a[k]+(d[k]-a[k])*(u-a[0])/(d[0]-a[0])
+}
+function surfaceY(b,x){return b.spans?edgeY(b,x,1):b.y-b.h/2}
+function underside(b,x){return b.spans?edgeY(b,x,2):b.y+b.h/2}
+function overlapsShape(b,x,y,w,h){
+ if(!near(b,x,y,w,h))return false;
+ if(!b.spans)return true;
+ const l=x-w,r=x+w;
+ if(min(surfaceY(b,l),surfaceY(b,r))>=y+h||
+    max(underside(b,l),underside(b,r))<=y-h)return false;
+ return true
+}
+function revealPassages(){
+ for(const b of world)if(b.t==='Fake'){
+   const inside=[[-1,0],[1,0],[0,-1],[0,1]].every(([dx,dy])=>
+     overlapsShape(b,p.x+dx,p.y-p.h/2+dy,24,p.h/2));
+   b.opacity=clamp(b.opacity+(inside?-2:2),20,100)
+ }
+}
+function drawShape(b,color){
+ const x=b.x-b.w/2,y=b.y-b.h/2;
+ if(!b.spans){rect(x,y,b.w,b.h,color);return}
+ const pts=[];
+ for(const q of b.spans)pts.push(x+q[0],y+q[1]);
+ for(let i=b.spans.length-1;i>=0;i--)pts.push(x+b.spans[i][0],y+b.spans[i][2]);
+ poly(color,...pts)
 }
 function machines(){
  for(const b of world){
@@ -83,7 +114,7 @@ function machines(){
 }
 // Hill is the signed downhill direction authored on the two steep ramps.
 // Use the uphill foot for support so the body clears both ends of a ramp.
-function supportY(b,x){return surfaceY(b,x-(b.Hill||0)*23)}
+function supportY(b,x){return min(surfaceY(b,x-23),surfaceY(b,x+23))}
 function move(u){
  const hill=p.ground?.Hill||0;
  if(u.jump)p.buffer=9;
@@ -144,7 +175,7 @@ function move(u){
  const before=p.y;p.y+=p.vy/steps;
  for(const b of blocks){
  if(b.cool||abs(b.x-p.x)>=b.w/2+23.99)continue;
- const floor=supportY(b,p.x),bottom=b.y+b.h/2;
+ const floor=supportY(b,p.x),bottom=max(underside(b,p.x-23),underside(b,p.x+23));
  if(p.vy>=0&&before<=floor+(b.slope?12:.01)&&p.y>=floor-(old&&b.slope?12:0)){
  p.y=floor;
  if(b.t==='Spring'){p.vy=-max(12,p.vy);p.jump=0;tone(240,.23,990);burst(p.x,p.y,mint);continue}
@@ -154,7 +185,10 @@ function move(u){
  else p.slide=30;
  p.dash=0
  }
- }else if(!b.Thru&&p.vy<0&&before-p.h>=bottom&&p.y-p.h<=bottom){p.y=bottom+p.h;p.vy=2;p.jump=p.dash=0}
+ }else if(!b.Thru&&p.vy<0&&before-p.h>=bottom-(b.spans?6:0)&&p.y-p.h<=bottom){
+   p.y=bottom+p.h;p.vy=2;p.jump=p.dash=0;
+   if(b.spans)p.vx*=.5
+ }
  }
  }
  // Discard a side collision left behind by the vertical substep.
@@ -172,7 +206,19 @@ function blocked(x,y,X,Y){
  return blocks.some(b=>{
  if(b.cool||b.Thru||b.t==='Spring')return false;
  const dx=X-x||.00001,dy=Y-y||.00001,l=(b.x-b.w/2-x)/dx,r=(b.x+b.w/2-x)/dx,t=(b.y-b.h/2-y)/dy,d=(b.y+b.h/2-y)/dy;
- return max(0,min(l,r),min(t,d))<min(1,max(l,r),max(t,d))
+ const enter=max(0,min(l,r),min(t,d)),exit=min(1,max(l,r),max(t,d));
+ if(enter>=exit)return false;
+ if(!b.spans)return true;
+ // Clip the remaining sight line against each slanted edge of the brick.
+ let lo=enter,hi=exit;
+ for(let k of [1,2]){
+   const gap=u=>(y+dy*u-edgeY(b,x+dx*u,k))*(k===1?1:-1);
+   const a=gap(lo),z=gap(hi);
+   if(a<0&&z<0)return false;
+   if(a<0)lo+=(hi-lo)*a/(a-z);
+   else if(z<0)hi=lo+(hi-lo)*a/(a-z)
+ }
+ return hi>lo
  })
 }
 function hit(x,y){
@@ -205,7 +251,7 @@ function combat(){
  if(!b.cool){b.cool=220;b.aim=Math.atan2(dy,dx)}
  if(b.cool>130){
  const a=b.aim,X=cos(a),Y=sin(a);let l=20;
- while(l<1100&&!blocks.some(q=>!q.cool&&near(q,b.x+l*X,b.y+l*Y,1,1)))l+=8;
+ while(l<1100&&!blocks.some(q=>!q.cool&&overlapsShape(q,b.x+l*X,b.y+l*Y,1,1)))l+=8;
  b.beam=[b.x+l*X,b.y+l*Y];
  if(b.cool<166&&d<l&&dx*X+dy*Y>0&&abs(dx*Y-dy*X)<35)damage(b.x)
  }
@@ -216,7 +262,7 @@ function combat(){
  }
  shots=shots.filter(s=>{
  s.x+=s.vx;s.y+=s.vy;
- if(--s.life<0||blocks.some(b=>!b.cool&&!b.Thru&&near(b,s.x,s.y,6,6)))return false;
+ if(--s.life<0||blocks.some(b=>!b.cool&&!b.Thru&&overlapsShape(b,s.x,s.y,6,6)))return false;
  if(s.back){
  const b=foes.find(b=>b.hp>0&&hypot(b.x-s.x,b.y-s.y)<50);
  if(b){b.hp--;burst(s.x,s.y,gold);return false}
@@ -292,7 +338,7 @@ function tick(u){
  p.still=p.ground&&!u.x&&!p.vx&&!p.guard&&!p.atk?p.still+1:0;
  p.charge=min(1000,p.charge+(p.still>=500?5:.5));
  if(p.charge>=1000&&p.hp<5&&p.hp>0){p.hp++;p.charge=0;burst(p.x,p.y-75,mint)}
- machines();move(u);updateWallSensor();combatInput(before,u);combat();
+ machines();move(u);updateWallSensor();combatInput(before,u);revealPassages();combat();
  if(p.hp<=0||p.y>(mode?mode===1?10300:20500:1100)||p.x< (mode?-100:-490)||p.x> (mode?10300:7700)){respawn();return}
  const motion=wallMotion(before,u);
  const anim=p.smash?'Smash':p.dash?'Dash'+(p.dy<0?'Up':p.dy>0?'Down':'')+(p.dx?'Side':''):p.atk?'Attack'+p.kind:p.guard?(p.ground?'Defense':'DefenseAir'):p.slide?'Slide':p.still>=500?'Meditate':motion;
@@ -347,7 +393,12 @@ function stage(b){
  if(t==='Brick'){
  let A=surfaceY(b,l),B=surfaceY(b,r),edge=b.ice?'#92eaff':b.Thru?mint:'#ffc38c';
  if(b.cool){line(l,A,r,B,'#ffffff44');return}
- poly('#10142d',l,A,r,B,r,a+h,l,a+h);
+ drawShape(b,'#10142d');
+ if(b.spans){
+   line(l,A,r,B,edge,3);
+   if(underside(b,l)!==underside(b,r))line(l,underside(b,l),r,underside(b,r),'#663953',3);
+   return
+ }
  line(l,A+7,r,B+7,'#663953',12);line(l,A,r,B,edge,4);
  if(!b.slope){
  for(let i=l+8;i<r-12;i+=41){
@@ -372,7 +423,13 @@ function stage(b){
 }
 function draw(time){
  sky(time);c.save();c.translate(Math.round(-cam.x+shake*sin(time)),Math.round(-cam.y+shake*cos(time)));
- for(const b of world)stage(b);
+ for(const b of world)if(b.t==='Blank')drawShape(b,'#10142d');
+ for(const b of world)if(b.t==='Brick'||b.t==='Spring'||b.t==='Hazard'||b.t==='Current')stage(b);
+ // Covers sit above terrain and below actors. They never enter the solid list.
+ for(const b of world)if(b.t==='Fake'){
+   c.globalAlpha=b.opacity/100;drawShape(b,'#10142d');c.globalAlpha=1
+ }
+ for(const b of world)if(!['Brick','Spring','Hazard','Current','Fake','Blank'].includes(b.t))stage(b);
  for(let s of shots){circle(s.x,s.y,20,'#ff747744');circle(s.x,s.y,12,s.back||s.heal?mint:red);circle(s.x,s.y,5,white)}
  for(let f of fx){c.globalAlpha=min(1,f.life/21);if(f.ghost)sprite(f.x,f.y,f.ghost,0,f.face);else rect(f.x,f.y,5,5,f.color)}
  c.globalAlpha=p.inv&&p.inv%10<4?.5:1;sprite(p.x,p.y,p.anim,p.age,p.skinFace||p.face);c.globalAlpha=1;
@@ -400,7 +457,7 @@ function draw(time){
  if(debug)label([p.anim,p.x,p.y,p.vx,p.vy,p.jump].map(x=>typeof x==='number'?x.toFixed(1):x).join('   '),60,132,21,mint);
  if(paused||win){
  rect(0,0,1600,900,'#090d24df');label(win?'PASS CLEARED':'PAUSED',800,253,74,white,'center','sans-serif');
- const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Slide while moving       SHIFT   Dash −1 HP','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume     H   Test slopes (swap sides)     F3   Diagnostics'];
+ const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Slide while moving       SHIFT   Dash −1 HP','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume    H   Slopes    P   Passages    F3   Diagnostics'];
  lines.forEach((s,i)=>label(s,800,360+i*60,25,white,'center'));
  label('1   Ember Pass       2   Features       3   Design',800,720,27,mint,'center')
  }
@@ -411,6 +468,10 @@ addEventListener('keydown',e=>{
  if(e.repeat)return;
  if(!ac&&window.AudioContext)ac=new AudioContext();
  if(/^Digit[123]$/.test(k))loadLevel(+k[5]-1);
+ if(k==='KeyP'){
+   const next=spawn[0]===5110?1:spawn[0]===4300?2:0;
+   loadLevel(next?2:1);spawn=[[5110,9632],[4300,20096],[5783.5,19392]][next];respawn()
+ }
  if(k==='KeyH'){
    const side=mode===1&&spawn[0]===9330?-1:1;
    loadLevel(1);spawn=[side===1?9330:8846,9536];respawn()

@@ -9,3 +9,7 @@ Use A/D or arrows to move, W/S to aim, Space to jump, Shift to dash, K to attack
 1 starts the timed Ember Pass course. 2 and 3 load experimental conversions of Features and Design. Those maps import geometry and selected interactions, with differences in machinery, collision and camera behavior.
 
 The bundled data.js contains sprites, frame timings and layout data from Jumper_0067_.c3p. Regenerate it with Python 3 using `python3 import.py path/to/Jumper_0067_.c3p`. The original archive is not required to play.
+
+Press P to cycle through three secret passage entrances. At the first, press S + Space to drop through the platform. At the second, walk right. At the third, walk left. R resets to the selected entrance.
+
+Run `node test.cjs` for the movement, combat, geometry, passage and timed course tests.

@@ -75,6 +75,43 @@ for(const side of [-1,1]){
  assert.equal(p.vx,side*10);assert.equal(p.vy,-7);assert.equal(p.anim,'Jump')
 }
 console.log('Both imported hill directions passed');
+// Check all three real passage entrances using the original layout IDs.
+for(const [level,x,y,id,dir] of [[1,5110,9632,283,0],[2,4300,20096,183,1],[2,5783.5,19392,246,-1]]){
+ loadLevel(level);spawn=[x,y];respawn();
+ const cover=world.find(b=>b.id===id);
+ assert(!blocks.includes(cover));
+ for(let i=0;i<50;i++)tick(idle);
+ assert.equal(cover.opacity,100);
+ for(let i=0;i<80;i++){
+   tick({x:dir,y:1,down:true,jump:i===0&&!dir});
+   assert(world.filter(b=>b.t==='Fake'&&b!==cover).every(b=>b.opacity===100))
+ }
+ assert.equal(cover.opacity,20);
+ assert(p.ground);
+ respawn();tick(idle);
+ assert.equal(cover.opacity,22);
+ for(let i=0;i<39;i++)tick(idle);
+ assert.equal(cover.opacity,100);
+}
+loadLevel(1);
+const wall=id=>world.find(b=>b.id===id);
+assert.equal(underside(wall(47),4864),9728);
+assert.equal(underside(wall(47),4992),9664);
+assert.equal(wall(290).w,576);
+assert.equal(wall(291).w,576);
+assert.equal(wall(291).h,288);
+assert(blocked(4880,9690,4980,9690));
+assert(!blocked(4960,9700,4990,9700));
+spawn=[4930,9800];respawn();p.vy=-12;
+tick(idle);assert.equal(p.vy,2);
+loadLevel(2);
+assert.equal(surfaceY(wall(110),4416),20096);
+assert.equal(surfaceY(wall(110),4544),20032);
+assert.equal(surfaceY(wall(246),5312),19040);
+assert.equal(surfaceY(wall(246),5760),18872);
+assert(!overlapsShape(wall(246),5000,18990,10,10));
+assert(overlapsShape(wall(246),5700,18990,10,10));
+console.log('Mesh bounds, ceiling, visibility and passage fades passed');
 for(let level of [1,2,0]){
  loadLevel(level);for(let i=0;i<100;i++)tick(idle);
  console.log(level,p.x,p.y,p.ground?.t)
