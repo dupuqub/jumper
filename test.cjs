@@ -2,6 +2,9 @@ const fs=require('node:fs'),assert=require('node:assert/strict')
 const document={querySelector:()=>({getContext:()=>({})})},Image=class{},addEventListener=()=>{},requestAnimationFrame=()=>{};
 eval(fs.readFileSync('data.js','utf8')+'\n'+fs.readFileSync('game.js','utf8')+'\n'+`
 const idle={x:0,y:0};
+assert.equal(mode,1);
+assert.deepEqual([p.x,p.y],[9168,9008]);
+tick(idle);assert.equal(p.glue,0);
 for(const side of [-1,1]){
  function setup(x,y,vx,vy){
    loadLevel(0);
@@ -9,6 +12,29 @@ for(const side of [-1,1]){
    foes=[];
    Object.assign(p,{x:x*side,y,vx:vx*side,vy,face:side,anim:vy<0?'Jump':'Fall'});
  }
+ const away={x:-side,y:0};
+ for(const height of [320,86]){
+   setup(76,height,0,2);tick(idle);
+   assert.equal(p.glue,13.1);
+   for(let i=0;i<20;i++)tick(idle);
+   assert.equal(p.glue,13.1);
+   for(let i=0;i<9;i++)tick(away);
+   assert.equal(p.wall,side);assert(p.glue>0&&p.glue<6);
+   tick(idle);assert.equal(p.glue,13.1);
+   tick({x:side,y:0});assert.equal(p.glue,13.1);
+   tick(away);assert.equal(p.glue,13.1);
+   for(let i=0;i<14;i++){tick(away);assert.equal(p.wall,side)}
+   assert.equal(p.glue,0);
+   tick(away);assert(!p.wall&&!p.hang);assert(p.vx*side<0);
+ }
+ setup(76,320,0,2);tick(idle);tick(away);tick({...away,jump:true,held:true});
+ assert(!p.wall&&p.glue===0&&p.vx===-side*10);
+ setup(76,320,0,2);tick(idle);tick({...away,dash:true});
+ assert(!p.wall&&p.glue===0&&p.dash);
+ setup(76,320,0,2);tick(idle);
+ blocks.push({t:'Brick',x:0,y:380,w:200,h:100});
+ for(let i=0;i<4;i++)tick(idle);
+ assert(p.ground&&!p.glue);tick(away);assert(!p.wall);
  for(const key of ['attack','guard']){
    const input={...idle,[key]:true};
    setup(76,320,0,2);

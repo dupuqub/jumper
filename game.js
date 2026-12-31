@@ -41,8 +41,11 @@ function loadLevel(n){
  const start=world.find(b=>b.t==='AvatarBody');
  spawn=start?[start.x,start.y]:[310,700];clock=0;run=false;win=false;paused=false;respawn()
 }
+function glueMax(){
+ return world.find(b=>b.t==='AvatarBody')?.WallGlueMax??13.1
+}
 function respawn(){
- p={x:spawn[0],y:spawn[1],vx:0,vy:0,face:1,h:112,hp:5,charge:1000,still:0,inv:0,ground:null,wall:0,glue:0,hang:false,buffer:0,coyote:0,jump:0,used:0,slide:0,dash:0,smash:0,atk:0,rest:0,combo:0,guard:0,anim:'Idle',age:0,hits:new Set()};
+ p={x:spawn[0],y:spawn[1],vx:0,vy:0,face:1,h:112,hp:5,charge:1000,still:0,inv:0,ground:null,wall:0,glue:0,going:0,launch:0,ledgeLock:0,hang:false,buffer:0,coyote:0,jump:0,used:0,slide:0,dash:0,smash:0,atk:0,rest:0,combo:0,guard:0,anim:'Idle',age:0,hits:new Set()};
  cam={x:p.x-430,y:p.y-640};shots=[];fx=[];shake=0
 }
 function burst(x,y,color,count=14){
@@ -115,22 +118,34 @@ function machines(){
 // Hill is the signed downhill direction authored on the two steep ramps.
 // Use the uphill foot for support so the body clears both ends of a ramp.
 function supportY(b,x){return min(surfaceY(b,x-23),surfaceY(b,x+23))}
+// Main evaluates WallGlue during motion, then refreshes it on contact and
+// direction changes in Body Triggers. 13.1 simulation units take 14 full ticks.
+function updateAdhesion(before,u){
+ if(!p.wall||p.ground)p.glue=0;
+ else if(p.wall!==before.wall||(p.walling&&p.going!==u.x)||
+         (p.hang&&!before.hang&&u.x!==-p.wall))
+   p.glue=glueMax();
+ p.going=u.x
+}
 function move(u){
  const hill=p.ground?.Hill||0;
  if(u.jump)p.buffer=9;
  if(p.ground){p.coyote=9;p.used=0}
- if(p.hang&&(u.down||u.x===-p.wall)){p.hang=false;p.glue=14}
+ const stuck=p.wall&&!p.ground&&p.glue>0&&!p.dash&&!p.slide&&!p.smash;
+ if(stuck&&u.x===-p.wall)p.glue=max(0,p.glue-1);
+ if(p.hang&&(u.down||(!stuck&&u.x===-p.wall))){p.hang=false;p.ledgeLock=8}
  if(p.buffer&&!p.smash&&!p.dash){
  if(p.ground&&u.down&&p.ground.Thru){p.y+=5;p.buffer=p.coyote=0;p.ground=null}
  else if(p.ground&&u.down&&u.x&&!p.slide&&!hill){p.slide=30;p.face=u.x;p.buffer=0;tone(145,.15,50)}
  else if(p.wall||p.coyote||p.hang||(mode===2&&p.used<99)){
+ if(p.wall&&p.ground)p.glue=glueMax();
  if(p.wall&&!p.ground){
  const mantle=p.hang&&(u.y<0||u.x===p.wall);
  if(mantle){p.vx=0;p.face=p.wall;p.glue=0}
- else{p.vx=-p.wall*10;p.face=-p.wall;p.glue=13}
+ else{p.vx=-p.wall*10;p.face=-p.wall;p.glue=0;p.launch=1}
  }
  if(p.ground){p.vx+=p.ground.dx;p.jump=max(0,-p.ground.dy*.6)}else p.jump=0;
- if(hill){p.vx=hill*10;p.face=hill;p.glue=1}
+ if(hill){p.vx=hill*10;p.face=hill;p.launch=1}
  p.jump+=7;p.used++;p.hang=false;p.ground=null;p.slide=p.buffer=p.coyote=0;tone(310,.14,690);burst(p.x,p.y,mint,6)
  }
  }
@@ -154,10 +169,10 @@ function move(u){
  else if(p.smash)p.vx=0;
  else{
  let speed=p.guard?1:10,acc=p.ground&&!p.ground.ice?1:.2;
- if(u.x&&!p.glue&&!p.atk)p.face=u.x;
- if(!p.glue)p.vx+=clamp(u.x*speed-p.vx,-acc,acc)
+ if(u.x&&!stuck&&!p.launch&&!p.atk)p.face=u.x;
+ if(!stuck&&!p.launch)p.vx+=clamp(u.x*speed-p.vx,-acc,acc)
  }
- if(p.jump>0)p.vy=-p.jump;else p.vy=min(p.vy+.5,p.walling&&!p.glue&&!p.iceWall?(u.y<0?1:u.down?30:4):30)
+ if(p.jump>0)p.vy=-p.jump;else p.vy=min(p.vy+.5,p.walling&&!p.iceWall?(u.y<0?1:u.down?30:4):30)
  }
  for(const b of world)if(b.t==='Current'&&near(b,p.x,p.y-p.h/2,22,p.h/2+1)){p.vx+=cos(b.a)*b.Strength*.12;p.vy+=sin(b.a)*b.Strength*.12}
  const old=p.ground;p.ground=null;p.wall=0;
@@ -168,7 +183,7 @@ function move(u){
  if(b.cool||b.Thru||b.NoWall||b.slope||b.t==='Spring'||!near(b,p.x,p.y-p.h/2,24.01,p.h/2-.1))continue;
  let side=sign(b.x-p.x)||1;p.x=b.x-side*(b.w/2+24);p.wall=side;p.iceWall=b.ice;
  if(side*p.vx>0){p.vx=0;p.slide=p.dash=0}
- if(!b.NoLedge&&(!u.down||!u.held)&&!p.glue&&p.vy>0&&abs(p.y-p.h-surfaceY(b,p.x))<10){
+ if(!b.NoLedge&&(!u.down||!u.held)&&!p.ledgeLock&&p.vy>0&&abs(p.y-p.h-surfaceY(b,p.x))<10){
  p.hang=true;p.y=surfaceY(b,p.x)+p.h;p.vx=p.vy=0;return
  }
  }
@@ -333,12 +348,12 @@ function tick(u){
  if(u.attack&&p.kind.startsWith('Side'))p.combo=(p.combo+1)%4;
  else{p.rest=10;p.combo=0}
  }
- for(let k of ['inv','buffer','coyote','slide','dash','smash','rest','glue'])if(p[k]>0)p[k]--;
+ for(let k of ['inv','buffer','coyote','slide','dash','smash','rest','launch','ledgeLock'])if(p[k]>0)p[k]--;
  if(p.jump){p.jump-=u.held?.11:.7;if(p.jump<2){p.jump=0;p.vy=0}}
  p.still=p.ground&&!u.x&&!p.vx&&!p.guard&&!p.atk?p.still+1:0;
  p.charge=min(1000,p.charge+(p.still>=500?5:.5));
  if(p.charge>=1000&&p.hp<5&&p.hp>0){p.hp++;p.charge=0;burst(p.x,p.y-75,mint)}
- machines();move(u);updateWallSensor();combatInput(before,u);revealPassages();combat();
+ machines();move(u);updateWallSensor();updateAdhesion(before,u);combatInput(before,u);revealPassages();combat();
  if(p.hp<=0||p.y>(mode?mode===1?10300:20500:1100)||p.x< (mode?-100:-490)||p.x> (mode?10300:7700)){respawn();return}
  const motion=wallMotion(before,u);
  const anim=p.smash?'Smash':p.dash?'Dash'+(p.dy<0?'Up':p.dy>0?'Down':'')+(p.dx?'Side':''):p.atk?'Attack'+p.kind:p.guard?(p.ground?'Defense':'DefenseAir'):p.slide?'Slide':p.still>=500?'Meditate':motion;
@@ -456,7 +471,7 @@ function draw(time){
  }
  }
  label('A D   MOVE     SPACE   JUMP     SHIFT   DASH     K   ATTACK     L   GUARD     ESC   MENU',800,854,21,white,'center');
- if(debug)label([p.anim,p.x,p.y,p.vx,p.vy,p.jump].map(x=>typeof x==='number'?x.toFixed(1):x).join('   '),60,132,21,mint);
+ if(debug)label([p.anim,p.x,p.y,p.vx,p.vy,p.jump,'WallGlue',p.glue].map(x=>typeof x==='number'?x.toFixed(1):x).join('   '),60,132,21,mint);
  if(paused||win){
  rect(0,0,1600,900,'#090d24df');label(win?'PASS CLEARED':'PAUSED',800,253,74,white,'center','sans-serif');
  const lines=win?['Time  '+(clock/100).toFixed(2)+' s      Best  '+(best/100).toFixed(2)+' s','ENTER   Run again']:['A / D   Move       W / S   Aim       SPACE   Jump','S + SPACE   Slide while moving       SHIFT   Dash −1 HP','K   Attack     L   Guard / timed parry     R   Respawn','Stand still to meditate and recover health.','ESC   Resume    H   Slopes    P   Passages    F3   Diagnostics'];
@@ -495,7 +510,7 @@ function controls(){
  const u={x,y,held,down:y>0,jump:held&&!previous.held,dash:dash&&!previous.dash,attack:down('KeyK','Numpad7')||btn(5),guard:down('KeyL','Numpad9')||btn(4)};
  previous={held,dash};pressed.clear();return u
 }
-loadLevel(0);
+loadLevel(1);
 let last=performance.now(),debt=0;
 function frame(now){
  debt+=min(100,now-last);last=now;
